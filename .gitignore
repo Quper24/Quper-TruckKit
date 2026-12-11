@@ -24,6 +24,9 @@ Desktop.ini
 /steam_profiles/
 /mod/
 .quper-backups/
+*.backup/
+.quper-addons/
+/packages/
 .quper-temp-*
 .quper-copy-*/
 game.sii

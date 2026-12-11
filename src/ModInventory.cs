@@ -6,17 +6,23 @@ using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace QuperDesk {
-    internal enum ModStatus { Found, Missing, Outdated, Different }
+    internal enum ModStatus { Found, Missing, Outdated, Different, FilenameMismatch }
+    internal enum ModHashStatus { NotScanned, NoReference, Match, Mismatch, Unsupported, Error, Stale }
 
     internal sealed class ModCheck {
         public readonly Mod Mod;
         public readonly ModStatus Status;
         public readonly string Installed;
+        public ModHashStatus HashStatus;
+        public string ActualHash, HashError;
+        internal ModFileSignature Signature;
+        public bool IsProblem { get { return Status != ModStatus.Found || HashStatus == ModHashStatus.Mismatch || HashStatus == ModHashStatus.Error; } }
 
         public ModCheck(Mod mod, ModStatus status, string installed = null) {
             Mod = mod;
             Status = status;
             Installed = installed;
+            HashStatus = string.IsNullOrEmpty(mod.sha256) ? ModHashStatus.NoReference : ModHashStatus.NotScanned;
         }
     }
 
@@ -24,11 +30,13 @@ namespace QuperDesk {
         private static readonly Regex MarkedVersion = new Regex(@"^(?<family>.+?)[ ._-]+v(?<version>[0-9]+(?:[._][0-9]+)*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex NumberedVersion = new Regex(@"^(?<family>.+?)[ ._-]+(?<version>[0-9]+(?:[._][0-9]+)+)$", RegexOptions.CultureInvariant);
         private readonly HashSet<string> installed;
+        private readonly string[] filenames;
         private readonly Dictionary<string, List<VersionedName>> families = new Dictionary<string, List<VersionedName>>(StringComparer.OrdinalIgnoreCase);
 
         public ModInventory(IEnumerable<string> installedNames) {
-            installed = new HashSet<string>(installedNames.Select(Stem), StringComparer.OrdinalIgnoreCase);
-            foreach (var name in installedNames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)) {
+            filenames = installedNames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+            installed = new HashSet<string>(filenames.Select(Stem), StringComparer.OrdinalIgnoreCase);
+            foreach (var name in filenames) {
                 var candidate = VersionedName.Parse(name);
                 if (candidate == null) continue;
                 List<VersionedName> family;
@@ -41,9 +49,16 @@ namespace QuperDesk {
         }
 
         public ModCheck Inspect(Mod mod) {
+            if (!string.IsNullOrEmpty(mod.filename)) {
+                var exact = filenames.FirstOrDefault(n => string.Equals(n, mod.filename, StringComparison.OrdinalIgnoreCase));
+                if (exact != null) return new ModCheck(mod, ModStatus.Found, exact);
+            }
             var expectedNames = new[] { mod.filename, mod.key }.Where(name => !string.IsNullOrWhiteSpace(name)).ToArray();
             foreach (var name in expectedNames)
-                if (installed.Contains(Stem(name))) return new ModCheck(mod, ModStatus.Found);
+                if (installed.Contains(Stem(name))) {
+                    var actual = filenames.First(n => string.Equals(Stem(n), Stem(name), StringComparison.OrdinalIgnoreCase));
+                    return new ModCheck(mod, string.IsNullOrEmpty(mod.filename) ? ModStatus.Found : ModStatus.FilenameMismatch, actual);
+                }
 
             foreach (var name in expectedNames) {
                 var expected = VersionedName.Parse(name);

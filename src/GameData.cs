@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 namespace QuperDesk {
     internal sealed class Game {
         public string Code, Title, ProcessName, Root;
+        public string ExecutableName { get { return Code == "ats" ? "amtrucks.exe" : "eurotrucks2.exe"; } }
         public static Game Create(bool ats, string root = null) {
             var title = ats ? "American Truck Simulator" : "Euro Truck Simulator 2";
             return new Game { Code = ats ? "ats" : "ets2", Title = title, ProcessName = ats ? "amtrucks" : "eurotrucks2",

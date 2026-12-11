@@ -13,6 +13,7 @@ namespace QuperDesk {
             try {
                 var ets = Game.Create(false, Path.Combine(temp, "ets2"));
                 var ats = Game.Create(true, Path.Combine(temp, "ats"));
+                ets.ProcessName = "quper-controls-fixture-ets2"; ats.ProcessName = "quper-controls-fixture-ats";
                 foreach (var game in new[] { ets, ats }) CheckWithinGame(game);
                 CheckCrossGame(ets, ats);
                 CheckRollback(temp);
@@ -80,12 +81,12 @@ namespace QuperDesk {
             using (var process = Process.GetCurrentProcess()) game.ProcessName = process.ProcessName;
             try { Expect<InvalidOperationException>(() => transfer.Apply(), "Закройте"); }
             finally { game.ProcessName = originalProcess; }
-            Check(!Directory.Exists(Path.Combine(to.DirectoryPath, ".quper-backups")), "Running game guard created files");
+            Check(!Directory.Exists(to.DirectoryPath + ".backup"), "Running game guard created files");
 
             var backup = transfer.Apply();
             Check(transfer.FileCount == 4 && Get(to, Controls) == donor, "Same-game controls must be copied byte-for-byte");
             Check(Get(to, "gearbox_custom.sii") == gearbox, "Custom gearbox was not copied");
-            Check(File.ReadAllLines(Path.Combine(backup, "created-files.txt")).SequenceEqual(new[] { "gearbox_custom.sii" }), "Missing created-file record");
+            Check(File.ReadAllLines(Path.Combine(Path.GetDirectoryName(backup), "created-files.txt")).SequenceEqual(new[] { "gearbox_custom.sii" }), "Missing created-file record");
             Check(File.ReadAllText(Path.Combine(backup, Controls)) == original, "Controls backup mismatch");
             Check(Sii.Utf8.GetString(File.ReadAllBytes(Path.Combine(backup, "config.cfg"))) == oldConfig, "Config backup mismatch");
             Check(Get(to, "config.cfg") == oldConfig.Replace("g_adaptive_shift \"0\"", "g_adaptive_shift \"2\""), "Default config changed unselected settings or formatting");

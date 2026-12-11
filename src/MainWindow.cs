@@ -45,6 +45,8 @@ namespace QuperDesk {
         private Button ets, ats, backupButton;
         private int page;
         private bool busy, fetching;
+        private readonly ModHashCache modHashCache = new ModHashCache();
+        private System.Threading.CancellationTokenSource modScanCancellation;
         private string backup;
         private CatalogOrigin catalogSource;
         private Catalog catalog;
@@ -65,13 +67,13 @@ namespace QuperDesk {
             using (var icon = Assembly.GetExecutingAssembly().GetManifestResourceStream("Quper.Icon")) {
                 if (icon != null) Icon = new IconBitmapDecoder(icon, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.OrderByDescending(f => f.PixelWidth).First();
             }
-            shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(207) });
+            shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
             shell.ColumnDefinitions.Add(new ColumnDefinition()); Content = shell;
             BuildSidebar(); BuildWorkspace();
             Closing += (s, e) => { if (busy) e.Cancel = true; };
             catalog = Catalog.Local(out catalogSource);
             ShowPage(0);
-            Loaded += async (s, e) => await RefreshCatalog(false);
+            Loaded += async (s, e) => { await Task.WhenAll(RefreshCatalog(false), CheckTruckKit(false)); };
         }
         private static Brush BrushOf(string color) { var b = (SolidColorBrush)new BrushConverter().ConvertFromString(color); b.Freeze(); return b; }
         private static TextBlock Text(string value, double size = 14, Brush color = null, bool bold = false) {
@@ -123,13 +125,13 @@ namespace QuperDesk {
             var brand = new Image { Source = logo, Width = 133, Height = 96, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
             AutomationProperties.SetName(brand, "Quper TruckKit"); Add(menu, brand, 10, 30);
             var label = Text(L.T("ИНСТРУМЕНТЫ"), 10, Muted, true); label.Margin = new Thickness(13, 0, 0, 0); Add(menu, label, 0, 10);
-            var labels = new[] { L.T("Клонирование профиля"), L.T("Грузовики"), L.T("Деньги и опыт"), L.T("Сборки и карты"), L.T("Управление"), L.T("Как пользоваться"), L.T("Копирование модов"), L.T("Менеджер модов"), L.T("Настройки конфига") };
-            var icons = new[] { "\uE77B", "\uE806", "\uE9D9", "\uE707", "\uE7FC", "\uE897", "\uE8C8", "\uE8FD", "\uE713" };
-            foreach (var i in new[] { 0, 6, 7, 1, 2, 3, 4, 8, 5 }) {
+            var labels = new[] { L.T("Клонирование профиля"), L.T("Грузовики"), L.T("Деньги и опыт"), L.T("Сборки и карты"), L.T("Управление"), L.T("Как пользоваться"), L.T("Копирование модов"), L.T("Менеджер модов"), L.T("Настройки конфига"), L.T("Дополнения и обновления") };
+            var icons = new[] { "\uE77B", "\uE806", "\uE9D9", "\uE707", "\uE7FC", "\uE897", "\uE8C8", "\uE8FD", "\uE713", "\uE896" };
+            foreach (var i in new[] { 0, 6, 7, 1, 2, 3, 4, 8, 9, 5 }) {
                 var index = i; var b = Button(labels[i], () => ShowPage(index), "Quiet");
                 var line = Stack(true); var glyph = Text(icons[i], 15, Accent); glyph.FontFamily = new FontFamily("Segoe MDL2 Assets");
                 glyph.Margin = new Thickness(0, 2, 9, 0); glyph.Width = 19; line.Children.Add(glyph);
-                var text = Text(labels[i], 13, Ink, true); line.Children.Add(text); b.Content = line; AutomationProperties.SetName(b, labels[i]);
+                var text = Text(labels[i], 13, Ink, true); text.MaxWidth = 175; line.Children.Add(text); b.Content = line; AutomationProperties.SetName(b, labels[i]);
                 b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Padding = new Thickness(12, 11, 7, 11);
                 while (nav.Count <= i) nav.Add(null);
                 nav[i] = b; Add(menu, b, 4);
@@ -206,6 +208,7 @@ namespace QuperDesk {
         }
         private static void Open(string path) { if (!string.IsNullOrEmpty(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
         private void ShowPage(int index) {
+            if (modScanCancellation != null) modScanCancellation.Cancel();
             page = index;
             for (var i = 0; i < nav.Count; i++) { nav[i].Background = i == index ? BrushOf("#283B28") : Brushes.Transparent; nav[i].BorderBrush = i == index ? BrushOf("#456044") : Brushes.Transparent; }
             ets.Background = gameIndex == 0 ? Accent : Surface; ets.Foreground = gameIndex == 0 ? Dark : Ink;
@@ -223,6 +226,7 @@ namespace QuperDesk {
                     case 6: CopyModsPage(content, profiles); break;
                     case 7: ModManagerPage(content, profiles); break;
                     case 8: ConfigPage(content); break;
+                    case 9: AddonsPage(content); break;
                     default: HelpPage(content); break;
                 }
             } catch (Exception e) { Add(content, Box(Text(e.Message, 14, Warn)), 12); }
@@ -473,7 +477,7 @@ namespace QuperDesk {
                 var changedCount = loaded.combos.Count(c => {
                     Combo before;
                     return old.TryGetValue(c.id, out before) && (before.release != c.release || before.title != c.title ||
-                        !before.mods.Select(m => Tuple.Create(m.key, m.name, m.filename)).SequenceEqual(c.mods.Select(m => Tuple.Create(m.key, m.name, m.filename))));
+                        !before.mods.Select(m => Tuple.Create(m.key, m.name, m.filename, m.sha256)).SequenceEqual(c.mods.Select(m => Tuple.Create(m.key, m.name, m.filename, m.sha256))));
                 });
                 catalog = loaded; catalogSource = new CatalogOrigin(false, DateTime.Now);
                 if (page == 3 && !busy) ShowPage(3);
@@ -496,7 +500,15 @@ namespace QuperDesk {
             var form = Stack(); Pair(form, Field(L.T("Сборка из каталога"), choice), Field(L.T("Профиль для сборки"), profile));
             var stats = Text("", 13, Accent, true); Add(form, stats, 12);
             var requirements = Text("", 12, Warn); Add(form, requirements, 5);
-            var list = new ListBox { Height = 168, Focusable = false }; Add(form, Field(L.T("Порядок загрузки · высокий приоритет сверху"), list), 9);
+            var scan = Button(L.T("Сканировать"), () => { }, "Primary");
+            var cancelScan = Button(L.T("Отменить сканирование"), () => { }); cancelScan.IsEnabled = false;
+            var scanButtons = Stack(true); scanButtons.Children.Add(scan); cancelScan.Margin = new Thickness(9, 0, 0, 0); scanButtons.Children.Add(cancelScan); Add(form, scanButtons, 10);
+            var forceHash = new CheckBox { Content = L.T("Пересчитать SHA-256 заново (без кэша)"), Foreground = Ink }; Add(form, forceHash, 8);
+            var problemsOnly = new CheckBox { Content = L.T("Только проблемные моды"), Foreground = Ink }; Add(form, problemsOnly, 8);
+            Add(form, Text(L.T("SHA-256 проверяется только по кнопке «Сканировать». Фильтр не запускает проверку. Моды без эталонного хеша отмечены как непроверенные."), 12, Muted), 7);
+            var progressText = Text("", 12, Muted); Add(form, progressText, 6);
+            var list = new ListBox { Height = 244, Focusable = false }; Add(form, Field(L.T("Порядок загрузки · высокий приоритет сверху"), list), 9);
+            var visibleCount = Text("", 12, Muted); Add(form, visibleCount, 5);
             var note = Text("", 13, Muted); Add(form, note, 10);
             var buttons = Stack(true);
             var apply = Button(L.T("Применить порядок  →"), () => { }, "Primary");
@@ -508,17 +520,21 @@ namespace QuperDesk {
             download.MinHeight = 30;
             Add(form, download, 8);
             string modWarning = null;
+            var folder = Path.Combine(current.Root, "mod");
+            Combo scannedCombo = null; List<ModCheck> scannedChecks = null; bool scanning = false;
             Action preview = () => {
                 var combo = choice.SelectedItem as Combo; var dest = profile.SelectedItem as Profile;
                 apply.IsEnabled = combo != null && dest != null;
                 website.IsEnabled = combo != null;
                 website.ToolTip = combo == null ? null : combo.page;
+                scan.IsEnabled = combo != null && !scanning;
                 modWarning = null;
                 if (combo == null) {
                     stats.Text = L.T("Для этой игры сборок в каталоге пока нет.");
                     requirements.Visibility = Visibility.Collapsed;
                     note.Text = "";
                     list.ItemsSource = null;
+                    visibleCount.Text = "";
                     return;
                 }
                 preferredCombo = combo.id;
@@ -530,17 +546,28 @@ namespace QuperDesk {
                 requirements.Visibility = requirements.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
                 list.ItemsSource = null;
                 try {
-                    var inventory = new ModInventory(current.InstalledMods());
-                    var checks = combo.mods.Reverse().Select(inventory.Inspect).ToList();
-                    list.ItemsSource = checks.Select(ModOrderRow).ToList();
+                    var checks = ModScanner.Inspect(folder, combo.mods.Reverse());
+                    if (ReferenceEquals(scannedCombo, combo) && scannedChecks != null) {
+                        var results = scannedChecks.ToDictionary(check => check.Mod);
+                        foreach (var check in checks) { ModCheck result; if (results.TryGetValue(check.Mod, out result)) ModScanner.ApplyResult(check, result, folder); }
+                    }
+                    var visible = checks.Select((check, index) => new { Check = check, Index = index }).Where(row => problemsOnly.IsChecked != true || row.Check.IsProblem).ToList();
+                    list.ItemsSource = visible.Select(row => ModOrderRow(row.Check, row.Index)).ToList();
+                    visibleCount.Text = string.Format(L.Culture, L.T("Показано: {0} из {1}"), visible.Count, checks.Count);
                     var counts = new List<string>();
                     var missing = checks.Count(check => check.Status == ModStatus.Missing);
                     var old = checks.Count(check => check.Status == ModStatus.Outdated);
                     var different = checks.Count(check => check.Status == ModStatus.Different);
+                    var filenames = checks.Count(check => check.Status == ModStatus.FilenameMismatch);
+                    var hashMismatch = checks.Count(check => check.HashStatus == ModHashStatus.Mismatch);
+                    var errors = checks.Count(check => check.HashStatus == ModHashStatus.Error);
                     if (missing > 0) counts.Add(L.T("Отсутствуют: ") + missing);
-                    if (old > 0) counts.Add(L.T("Устарели: ") + old);
-                    if (different > 0) counts.Add(L.T("Другая версия: ") + different);
-                    if (counts.Count > 0) modWarning = string.Join("  ·  ", counts) + L.T(". Скачайте нужные версии перед загрузкой профиля в игре.");
+                    if (old > 0) counts.Add(L.T("Версия в имени ниже: ") + old);
+                    if (different > 0) counts.Add(L.T("Другая версия в имени: ") + different);
+                    if (filenames > 0) counts.Add(L.T("Другое имя файла: ") + filenames);
+                    if (hashMismatch > 0) counts.Add(L.T("Не совпадает SHA-256: ") + hashMismatch);
+                    if (errors > 0) counts.Add(L.T("Ошибки проверки: ") + errors);
+                    if (counts.Count > 0) modWarning = string.Join("  ·  ", counts) + L.T(". Проверьте отмеченные моды перед загрузкой профиля в игре.");
                 } catch (IOException) {
                     modWarning = L.T("Не удалось проверить папку mod. Проверьте наличие нужных файлов перед загрузкой профиля в игре.");
                 } catch (UnauthorizedAccessException) {
@@ -551,7 +578,34 @@ namespace QuperDesk {
                 note.Text = modWarning ?? (dest == null ? L.T("Выберите локальный профиль.") : L.T("Перед заменой списка активных модов будет создана резервная копия."));
                 note.Foreground = modWarning == null ? Muted : Warn;
             };
+            problemsOnly.Checked += (s, e) => preview(); problemsOnly.Unchecked += (s, e) => preview();
+            choice.SelectionChanged += (s, e) => { if (modScanCancellation != null) modScanCancellation.Cancel(); scannedCombo = null; scannedChecks = null; progressText.Text = ""; };
             choice.SelectionChanged += (s, e) => preview(); profile.SelectionChanged += (s, e) => preview();
+            cancelScan.Click += (s, e) => { if (modScanCancellation != null) modScanCancellation.Cancel(); };
+            scan.Click += async (s, e) => {
+                var selected = choice.SelectedItem as Combo;
+                if (selected == null || modScanCancellation != null) return;
+                var cancellation = new System.Threading.CancellationTokenSource(); modScanCancellation = cancellation;
+                scanning = true; choice.IsEnabled = false; sync.IsEnabled = false; scan.IsEnabled = false; cancelScan.IsEnabled = true;
+                var force = forceHash.IsChecked == true;
+                var progress = new Progress<ModScanProgress>(value => {
+                    if (!scanning || !ReferenceEquals(modScanCancellation, cancellation)) return;
+                    progressText.Text = string.Format(L.Culture, L.T("Проверено: {0}/{1} · {2}"), value.Completed, value.Total, value.Filename) +
+                        (value.FileBytes > 0 ? " · " + (value.ReadBytes / 1048576) + "/" + (value.FileBytes / 1048576) + " MB" : "");
+                });
+                try {
+                    var results = await Task.Run(() => ModScanner.Scan(folder, selected.mods.Reverse(), modHashCache, force, cancellation.Token, progress));
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    scannedCombo = selected; scannedChecks = results;
+                    progressText.Text = string.Format(L.Culture, L.T("Сканирование завершено: совпало SHA-256 — {0}, отличается — {1}, без эталонного хеша — {2}."),
+                        results.Count(check => check.HashStatus == ModHashStatus.Match), results.Count(check => check.HashStatus == ModHashStatus.Mismatch), results.Count(check => check.HashStatus == ModHashStatus.NoReference));
+                } catch (OperationCanceledException) { progressText.Text = L.T("Сканирование отменено. Для новой проверки нажмите «Сканировать»."); }
+                catch (Exception error) { progressText.Text = L.T("Не удалось просканировать моды: ") + error.Message; }
+                finally {
+                    if (ReferenceEquals(modScanCancellation, cancellation)) modScanCancellation = null;
+                    cancellation.Dispose(); scanning = false; choice.IsEnabled = combos.Count > 0; sync.IsEnabled = true; cancelScan.IsEnabled = false; preview();
+                }
+            };
             apply.Click += async (s, e) => {
                 var combo = (Combo)choice.SelectedItem; var dest = (Profile)profile.SelectedItem; var version = current.DetectedVersion();
                 var mismatch = version != null && version != combo.version ? L.T("\n\nВнимание: установленная версия игры ") + version + L.T(", а сборка для ") + combo.version + "." : "";
@@ -572,12 +626,26 @@ namespace QuperDesk {
             string detail;
             switch (check.Status) {
                 case ModStatus.Missing: detail = L.T("Отсутствует · скачайте ") + file; break;
-                case ModStatus.Outdated: detail = L.T("Устарел · обновите до ") + file + L.T(" (найден ") + check.Installed + ")"; break;
-                case ModStatus.Different: detail = L.T("Другая версия · нужна ") + file + L.T(" (найден ") + check.Installed + ")"; break;
+                case ModStatus.Outdated: detail = L.T("Версия в имени файла ниже · ожидается ") + file + L.T(" (найден ") + check.Installed + ")"; break;
+                case ModStatus.Different: detail = L.T("Другая версия в имени · ожидается ") + file + L.T(" (найден ") + check.Installed + ")"; break;
+                case ModStatus.FilenameMismatch: detail = L.T("Имя файла отличается · ожидается ") + file + L.T(" (найден ") + check.Installed + ")"; break;
                 default: detail = null; break;
             }
             if (detail != null) Add(row, Text(detail, 12, Warn), 3);
-            row.ToolTip = file;
+            if (check.Status != ModStatus.Missing) {
+                string hashDetail;
+                switch (check.HashStatus) {
+                    case ModHashStatus.Match: hashDetail = L.T("SHA-256 совпадает со сборкой."); break;
+                    case ModHashStatus.Mismatch: hashDetail = L.T("SHA-256 отличается от сборки. Файл может быть другой версии или изменён."); break;
+                    case ModHashStatus.NoReference: hashDetail = L.T("Версия не проверена: в каталоге нет SHA-256."); break;
+                    case ModHashStatus.Unsupported: hashDetail = L.T("SHA-256 не проверен: мод распакован в папку."); break;
+                    case ModHashStatus.Error: hashDetail = L.T("Ошибка чтения мода. Повторите сканирование."); break;
+                    case ModHashStatus.Stale: hashDetail = L.T("Файл изменился после сканирования. Нажмите «Сканировать»."); break;
+                    default: hashDetail = L.T("SHA-256 ещё не проверен. Нажмите «Сканировать»."); break;
+                }
+                Add(row, Text(hashDetail, 12, check.HashStatus == ModHashStatus.Match ? Accent : check.IsProblem ? Warn : Muted), 3);
+            }
+            row.ToolTip = file + (check.Mod.sha256 == null ? "" : "\nSHA-256: " + check.Mod.sha256) + (check.ActualHash == null ? "" : "\n" + L.T("Найден: ") + check.ActualHash) + (check.HashError == null ? "" : "\n" + check.HashError);
             return row;
         }
         private void HelpPage(Panel p) {

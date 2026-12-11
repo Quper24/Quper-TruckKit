@@ -11,7 +11,7 @@ New-Item -ItemType Directory -Force -Path $dist | Out-Null
 if ([IO.Path]::GetFileName($OutputName) -ne $OutputName -or $OutputName -notlike '*.exe') { throw 'Specify an executable filename.' }
 $out = Join-Path $dist $OutputName
 $icon = Join-Path $root 'assets\truckkit.ico'
-$references = @('System.Web.Extensions.dll', 'System.Windows.Forms.dll')
+$references = @('System.Web.Extensions.dll', 'System.Windows.Forms.dll', 'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll', 'System.Management.dll')
 $references += @('WindowsBase.dll', 'PresentationCore.dll', 'PresentationFramework.dll', 'System.Xaml.dll') | ForEach-Object {
     $wpf = Join-Path (Join-Path $framework 'WPF') $_
     if (Test-Path -LiteralPath $wpf) { $wpf } else { Join-Path $framework $_ }

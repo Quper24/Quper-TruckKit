@@ -12,6 +12,7 @@ namespace QuperDesk {
         public string key { get; set; }
         public string name { get; set; }
         public string filename { get; set; }
+        public string sha256 { get; set; }
     }
     internal sealed class Combo {
         public string id { get; set; }
@@ -59,7 +60,9 @@ namespace QuperDesk {
                     !SiteUrl(combo.page) || (combo.orderUrl != null && !SiteUrl(combo.orderUrl)) || combo.mods == null || combo.mods.Length == 0 || combo.mods.Length > 3000)
                     throw new InvalidDataException(L.T("Каталог содержит некорректную сборку."));
                 var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var mod in combo.mods) if (mod == null || !SafeText(mod.key, 255) || mod.key.Contains("|") || !keys.Add(mod.key) || mod.name == null || !SafeText(mod.name.Replace('\t', ' '), 500))
+                foreach (var mod in combo.mods) if (mod == null || !SafeText(mod.key, 255) || mod.key.Contains("|") || !keys.Add(mod.key) || mod.name == null || !SafeText(mod.name.Replace('\t', ' '), 500) ||
+                    (mod.sha256 != null && !Regex.IsMatch(mod.sha256, "^[a-fA-F0-9]{64}$")) ||
+                    (mod.filename != null && (!SafeText(mod.filename, 255) || mod.filename != Path.GetFileName(mod.filename) || mod.filename.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || mod.filename == "." || mod.filename == "..")))
                     throw new InvalidDataException(L.T("Повреждён порядок модов: ") + combo.title + ".");
             }
             return catalog;

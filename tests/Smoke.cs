@@ -31,6 +31,12 @@ namespace QuperDesk {
             ControlsSmoke.Run(args.Contains("--local"));
             CheckModInventory();
             CheckXpGate();
+            UpdatesSmoke.Run();
+            GraphicsSmoke.Run();
+            AddonCatalogSmoke.Run();
+            GameInstallFinderSmoke.Run();
+            ModScannerSmoke.Run();
+            ProfileBackupSmoke.Run();
             if (args.Contains("--local")) { CheckLocal(catalog); CheckDlcCareers(); }
             var render = args.FirstOrDefault(x => x.EndsWith(".png", StringComparison.OrdinalIgnoreCase));
             if (render != null) Render(render, args.Contains("--local"), args.Contains("--preview-mods"));
@@ -64,7 +70,8 @@ namespace QuperDesk {
                     var backup = toSlot.AddProgress(12345, truckDelta, 0, false, progress);
                     var updated = toSlot.Progress();
                     Check(updated.Money == progress.Money + 12345 && updated.TruckXp == progress.TruckXp + truckDelta && updated.CoachXp == progress.CoachXp, "Progress values");
-                    Same(saveBytes, Path.Combine(backup, "game.sii")); Same(infoBytes, Path.Combine(backup, "info.sii"));
+                    var relativeSave = toSlot.Dir.Substring(to.DirectoryPath.Length + 1);
+                    Same(saveBytes, Path.Combine(backup, relativeSave, "game.sii")); Same(infoBytes, Path.Combine(backup, relativeSave, "info.sii"));
                     var resultInfo = Sii.Load(toSlot.InfoPath).One("save_container");
                     Check(resultInfo.Get("info_money_account") == Sii.Num(progress.Money + 12345), "Money summary");
                     Check(resultInfo.Get("info_players_experience") == Sii.Num(progress.TruckXp + truckDelta + (progress.CoachXp ?? 0)), "XP summary");
@@ -211,7 +218,7 @@ namespace QuperDesk {
             var window = new MainWindow();
             window.ChangeLanguage("en", false);
             var show = typeof(MainWindow).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic);
-            for (var i = 0; i < 8; i++) show.Invoke(window, new object[] { i });
+            for (var i = 0; i < 10; i++) show.Invoke(window, new object[] { i });
             Check(LayoutElements((DependencyObject)window.Content).OfType<TextBlock>().Any(block => block.Text == "Help"), "English navigation did not refresh");
             window.ChangeLanguage("ru", false);
             if (previewMods) {
@@ -238,7 +245,22 @@ namespace QuperDesk {
                 Dispatcher.PushFrame(frame);
                 Check(elements.OfType<TextBlock>().Any(block => block.Text.Contains("Общие назначения управления")), "Controls preview did not load");
             }
-            var size = new Size(1150, 760);
+            if (Environment.GetEnvironmentVariable("QUPER_PREVIEW_ADDONS") == "1") {
+                show.Invoke(window, new object[] { 9 });
+                var elements = LayoutElements((DependencyObject)window.Content).ToList();
+                Check(elements.OfType<TextBlock>().Any(x => x.Text == "Графические дополнения"), "Graphics section missing");
+                var installers = elements.OfType<Button>().Where(x => (x.Content as string) == "Скачать и установить").ToList();
+                Check(installers.Count == 3 && installers.All(x => !x.IsEnabled), "Install enabled without game selection");
+                Check(elements.OfType<TextBlock>().Any(x => x.Text.Contains("ETS2 — Euro Truck Simulator 2")), "ETS2 target missing");
+                Check(elements.OfType<TextBlock>().Any(x => x.Text.Contains("Версии игры: 1.62")), "Snowymoon game compatibility missing");
+                typeof(MainWindow).GetMethod("SwitchGame", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, new object[] { 1 });
+                show.Invoke(window, new object[] { 9 });
+                Check(LayoutElements((DependencyObject)window.Content).OfType<TextBlock>().Any(x => x.Text.Contains("ATS — American Truck Simulator")), "ATS target missing after switching game");
+                typeof(MainWindow).GetMethod("SwitchGame", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, new object[] { 0 });
+                show.Invoke(window, new object[] { 9 });
+            }
+            if (Environment.GetEnvironmentVariable("QUPER_PREVIEW_MODSCAN") == "1") ModsScanUiSmoke.Run(window);
+            var size = new Size(1150, 800);
             var content = (FrameworkElement)window.Content;
             content.Measure(size); content.Arrange(new Rect(size)); content.UpdateLayout();
             var render = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
