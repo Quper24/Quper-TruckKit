@@ -477,7 +477,7 @@ namespace QuperDesk {
                 var changedCount = loaded.combos.Count(c => {
                     Combo before;
                     return old.TryGetValue(c.id, out before) && (before.release != c.release || before.title != c.title ||
-                        !before.mods.Select(m => Tuple.Create(m.key, m.name, m.filename, m.sha256)).SequenceEqual(c.mods.Select(m => Tuple.Create(m.key, m.name, m.filename, m.sha256))));
+                        !before.mods.Select(m => Tuple.Create(m.key, m.name, m.filename, m.sha256, m.link)).SequenceEqual(c.mods.Select(m => Tuple.Create(m.key, m.name, m.filename, m.sha256, m.link))));
                 });
                 catalog = loaded; catalogSource = new CatalogOrigin(false, DateTime.Now);
                 if (page == 3 && !busy) ShowPage(3);
@@ -619,10 +619,17 @@ namespace QuperDesk {
             preview(); Add(p, Box(form, 16));
         }
 
-        private static FrameworkElement ModOrderRow(ModCheck check, int index) {
+        private FrameworkElement ModOrderRow(ModCheck check, int index) {
             var file = check.Mod.filename ?? check.Mod.key;
             var row = Stack();
             Add(row, Text((index + 1).ToString("00") + "   " + check.Mod.name, 13));
+            if (Mod.DownloadLink(check.Mod.link)) {
+                var downloadMod = Button(L.T("Скачать мод ↗"), () => Open(check.Mod.link), "Quiet");
+                downloadMod.HorizontalAlignment = HorizontalAlignment.Left;
+                downloadMod.Padding = new Thickness(0, 3, 8, 3); downloadMod.MinHeight = 24;
+                downloadMod.ToolTip = check.Mod.link;
+                Add(row, downloadMod, 3);
+            } else Add(row, Text(L.T("Ссылка не указана"), 12, Muted), 3);
             string detail;
             switch (check.Status) {
                 case ModStatus.Missing: detail = L.T("Отсутствует · скачайте ") + file; break;

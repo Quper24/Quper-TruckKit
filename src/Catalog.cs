@@ -13,6 +13,11 @@ namespace QuperDesk {
         public string name { get; set; }
         public string filename { get; set; }
         public string sha256 { get; set; }
+        public string link { get; set; }
+        internal static bool DownloadLink(string value) {
+            Uri uri;
+            return Uri.TryCreate(value, UriKind.Absolute, out uri) && (uri.Scheme == "https" || uri.Scheme == "http") && string.IsNullOrEmpty(uri.UserInfo);
+        }
     }
     internal sealed class Combo {
         public string id { get; set; }

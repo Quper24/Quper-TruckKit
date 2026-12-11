@@ -1,4 +1,6 @@
 {
+  "Скачать мод ↗": "Download mod ↗",
+  "Ссылка не указана": "No download link provided",
   "Порог открытия окна: 0.3 — открыто минимум на 30%, 1.0 — полностью открыто. Выберите значение от 0.3 до 1.0. Настройка применяется к выбранному профилю в config_local.cfg.": "Window opening threshold: 0.3 means at least 30% open; 1.0 means fully open. Choose a value from 0.3 to 1.0. Applies to the selected profile in config_local.cfg.",
   "Порог открытия окна (0.3–1.0)": "Window opening threshold (0.3–1.0)",
   "Применить порог окна": "Apply window threshold",

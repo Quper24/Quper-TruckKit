@@ -33,7 +33,7 @@ namespace QuperDesk {
                 games[0].Root = root;
                 var expected = GraphicsAddons.Hash(File.ReadAllBytes(Path.Combine(root, "mod", "good.scs")));
                 var good = new Mod { key = "good", name = "Matching mod", filename = "good.scs", sha256 = expected };
-                var wrong = new Mod { key = "wrong", name = "Different contents", filename = "wrong.scs", sha256 = expected };
+                var wrong = new Mod { key = "wrong", name = "Different contents", filename = "wrong.scs", sha256 = expected, link = "https://example.com/mod?id=123" };
                 var missing = new Mod { key = "missing", name = "Missing mod", filename = "missing.scs", sha256 = expected };
                 var combo = new Combo { id = "scan-ui", game = "ets2", version = "1.62", title = "SHA-256 test build", page = "https://qupersimulator.ru/", mods = new[] { missing, wrong, good } };
                 catalogField.SetValue(window, new Catalog { schema = 1, combos = new List<Combo> { combo } });
@@ -63,6 +63,8 @@ namespace QuperDesk {
                 Check(cache.FilesRead == originalReads + 2, "Scan button did not hash exactly the present referenced files");
                 filter.IsChecked = true;
                 Check(list.Items.Count == 2, "Problem filter failed after scan");
+                Check(list.Items.Cast<DependencyObject>().SelectMany(Elements).OfType<Button>().Single(x => (x.Content as string) == "Скачать мод ↗").ToolTip as string == wrong.link, "Mod download link missing from filtered list");
+                Check(!Mod.DownloadLink("javascript:alert(1)") && !Mod.DownloadLink("file:///C:/test") && Mod.DownloadLink(wrong.link), "Unsafe mod link accepted");
                 var labels = list.Items.Cast<DependencyObject>().SelectMany(Elements).OfType<TextBlock>().Select(t => t.Text).ToArray();
                 Check(labels.Any(s => s.StartsWith("02")) && labels.Any(s => s.StartsWith("03")) && !labels.Any(s => s.StartsWith("01")), "Filter changed original order numbering");
                 Check(elements().OfType<Button>().Single(x => (x.Content as string ?? "").StartsWith("Применить порядок")).IsEnabled, "Problems blocked applying the full build");
