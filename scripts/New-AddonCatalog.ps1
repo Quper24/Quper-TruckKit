@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$SourceDirectory,
     [string]$OutputDirectory,
-    [string]$BaseUrl = 'https://qupersimulator.ru',
+    [string]$BaseUrl = 'https://qupersimulator.com',
     [string]$SnowymoonVersion = 'Quper pack 2026-12-07',
     [string]$ReShadeVersion = '6.5.0',
     [string]$DlssVersion = '3.7.10'
@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) { $OutputDirectory = Join-Path $PSScriptRoot '..\.local\site-upload' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $baseUri = [Uri]$BaseUrl
-if ($baseUri.Scheme -ne 'https' -or $baseUri.Host -notin @('qupersimulator.ru','www.qupersimulator.ru') -or !$baseUri.IsDefaultPort) { throw 'Use the HTTPS Quper Simulator domain.' }
+if ($baseUri.Scheme -ne 'https' -or $baseUri.Host -notin @('qupersimulator.com','www.qupersimulator.com','qupersimulator.ru','www.qupersimulator.ru') -or !$baseUri.IsDefaultPort) { throw 'Use the HTTPS Quper Simulator domain.' }
 $sourceFolder = (Resolve-Path -LiteralPath $SourceDirectory).Path
 $outputFolder = [IO.Path]::GetFullPath($OutputDirectory)
 $appFolder = Join-Path $outputFolder 'app'

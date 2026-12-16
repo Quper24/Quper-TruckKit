@@ -85,16 +85,33 @@ namespace QuperDesk {
                 CheckParents(folder, Path.GetDirectoryName(update.Original.Path));
             }
 
-            string lockName;
             string unusedRelative, profileRoot;
             BackupRoot(folder, out unusedRelative, out profileRoot);
+            return WithLock(profileRoot ?? folder, () => CommitLocked(folder, updates, verify));
+        }
+
+        internal static string CommitPreset(string gameRoot, string profile, IList<FileUpdate> updates, FileUpdate global, Action verify) {
+            gameRoot = Path.GetFullPath(gameRoot);
+            profile = Path.GetFullPath(profile);
+            ValidateLocalProfile(gameRoot, profile);
+            if (updates.Any(update => !string.Equals(Path.GetDirectoryName(update.Original.Path), profile, StringComparison.OrdinalIgnoreCase)) ||
+                (global != null && !string.Equals(global.Original.Path, Path.Combine(gameRoot, "config.cfg"), StringComparison.OrdinalIgnoreCase)))
+                throw new IOException(L.T("Неверный путь к настройкам профиля."));
+            if (updates.Count == 0 && global == null) return null;
+            Action check = () => { verify(); ValidateLocalProfile(gameRoot, profile); };
+            Func<string> commit = () => WithLock(profile, () => CommitLocked(profile, updates, check, global));
+            return global == null ? commit() : WithLock(gameRoot, commit);
+        }
+
+        private static string WithLock(string folder, Func<string> action) {
+            string lockName;
             using (var sha = SHA256.Create())
-                lockName = "Local\\QuperSimulator-" + BitConverter.ToString(sha.ComputeHash(Sii.Utf8.GetBytes((profileRoot ?? folder).ToUpperInvariant())));
+                lockName = "Local\\QuperSimulator-" + BitConverter.ToString(sha.ComputeHash(Sii.Utf8.GetBytes(folder.ToUpperInvariant())));
             using (var mutex = new Mutex(false, lockName)) {
                 try {
                     if (!mutex.WaitOne(0)) throw new IOException(L.T("В другом окне уже идёт запись в эту папку."));
                 } catch (AbandonedMutexException) { }
-                try { return CommitLocked(folder, updates, verify); }
+                try { return action(); }
                 finally { mutex.ReleaseMutex(); }
             }
         }
@@ -107,10 +124,11 @@ namespace QuperDesk {
             throw new IOException(L.T("Файл назначения находится вне папки установки."));
         }
 
-        private static string CommitLocked(string folder, IList<FileUpdate> updates, Action verify) {
+        private static string CommitLocked(string folder, IList<FileUpdate> updates, Action verify, FileUpdate global = null) {
             EnsureDirectory(folder);
             verify();
             foreach (var update in updates) update.Original.Verify();
+            if (global != null) global.Original.Verify();
             string relativeBackup, profileRoot;
             var backupRoot = BackupRoot(folder, out relativeBackup, out profileRoot);
             Directory.CreateDirectory(NativePath(backupRoot));
@@ -146,13 +164,18 @@ namespace QuperDesk {
                     } else { Directory.CreateDirectory(NativePath(Path.GetDirectoryName(item.Backup))); WriteNew(item.Backup, update.Original.Bytes); }
                     if (update.Contents != null) WriteNew(item.Stage, update.Contents);
                 }
+                if (global != null) {
+                    var item = new Pending { Update = global, Stage = Path.Combine(Path.GetDirectoryName(global.Original.Path), ".quper-temp-" + Guid.NewGuid().ToString("N")) };
+                    pending.Add(item);
+                    WriteNew(item.Stage, global.Contents);
+                }
                 if (created.Count > 0) WriteNew(Path.Combine(profileRoot == null ? backup : stampRoot, "created-files.txt"), Sii.Utf8.GetBytes(string.Join(Environment.NewLine, created) + Environment.NewLine));
                 verify();
                 if (profileEntries != null) { VerifyProfile(profileRoot, profileEntries); File.Delete(NativePath(incomplete)); }
                 foreach (var item in pending) item.Update.Original.Verify();
                 foreach (var item in pending) {
                     var original = item.Update.Original;
-                    CheckParents(folder, Path.GetDirectoryName(original.Path));
+                    CheckParents(item.Update == global ? Path.GetDirectoryName(original.Path) : folder, Path.GetDirectoryName(original.Path));
                     original.Verify();
                     if (item.Update.Contents == null) File.Delete(NativePath(original.Path));
                     else if (original.Bytes == null) File.Move(NativePath(item.Stage), NativePath(original.Path));
@@ -195,6 +218,68 @@ namespace QuperDesk {
             relative = "";
             profileRoot = null;
             return Path.Combine(folder, ".quper-backups");
+        }
+
+        private static void ValidateLocalProfile(string gameRoot, string profile) {
+            if (!string.Equals(Path.GetDirectoryName(profile), Path.Combine(gameRoot, "profiles"), StringComparison.OrdinalIgnoreCase) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(profile), @"\A(?:[a-fA-F0-9]{2})+\z"))
+                throw new IOException(L.T("Неверный путь к настройкам профиля."));
+            CheckParents(gameRoot, profile);
+            EnsureDirectory(profile);
+            if (!File.Exists(NativePath(Path.Combine(profile, "profile.sii"))))
+                throw new IOException(L.T("Профиль больше не найден."));
+        }
+
+        internal static List<string> ProfileBackups(Profile profile) {
+            var path = Path.GetFullPath(profile.DirectoryPath);
+            ValidateLocalProfile(Path.GetFullPath(profile.Game.Root), path);
+            var root = path + ".backup";
+            if (!Directory.Exists(NativePath(root))) return new List<string>();
+            EnsureDirectory(root);
+            return Directory.EnumerateDirectories(root)
+                .Where(stamp => (File.GetAttributes(NativePath(stamp)) & FileAttributes.ReparsePoint) == 0 &&
+                    !File.Exists(NativePath(Path.Combine(stamp, "INCOMPLETE.txt"))))
+                .Select(stamp => Path.Combine(stamp, Path.GetFileName(path)))
+                .Where(copy => Directory.Exists(NativePath(copy)) &&
+                    (File.GetAttributes(NativePath(copy)) & FileAttributes.ReparsePoint) == 0 &&
+                    File.Exists(NativePath(Path.Combine(copy, "profile.sii"))))
+                .OrderByDescending(copy => Path.GetDirectoryName(copy), StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        internal static string RestoreProfile(Profile profile, string copy) {
+            var path = Path.GetFullPath(profile.DirectoryPath);
+            return WithLock(path, () => {
+                profile.Game.EnsureClosed();
+                if (!ProfileBackups(profile).Contains(copy, StringComparer.OrdinalIgnoreCase))
+                    throw new IOException(L.T("Полная резервная копия не найдена."));
+                var stamp = Path.Combine(path + ".backup", DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                Directory.CreateDirectory(NativePath(stamp));
+                var previous = Path.Combine(stamp, Path.GetFileName(path));
+                var stage = Path.Combine(Path.GetDirectoryName(path), ".quper-copy-" + Guid.NewGuid().ToString("N"));
+                try {
+                    var entries = CaptureProfile(copy);
+                    CopyProfile(copy, stage, entries);
+                    VerifyProfile(copy, entries);
+                    if (FileSnapshot.Read(Path.Combine(stage, "profile.sii")) == null)
+                        throw new IOException(L.T("Полная резервная копия не найдена."));
+                    profile.Game.EnsureClosed();
+                    ValidateLocalProfile(Path.GetFullPath(profile.Game.Root), path);
+                    Directory.Move(NativePath(path), NativePath(previous));
+                    try { Directory.Move(NativePath(stage), NativePath(path)); }
+                    catch {
+                        try { Directory.Move(NativePath(previous), NativePath(path)); }
+                        catch (Exception error) { throw new IOException(L.T("Текущая версия профиля сохранена здесь: ") + previous, error); }
+                        throw;
+                    }
+                    return previous;
+                } finally {
+                    if (Directory.Exists(NativePath(stage))) {
+                        try { Directory.Delete(NativePath(stage), true); }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
+                }
+            });
         }
 
         private sealed class ProfileEntry {
@@ -246,7 +331,8 @@ namespace QuperDesk {
                 throw new IOException(L.T("Файл изменился после записи."));
             if (item.Update.Original.Bytes == null) File.Delete(NativePath(path));
             else {
-                File.Copy(NativePath(item.Backup), NativePath(item.Stage));
+                if (item.Backup == null) WriteNew(item.Stage, item.Update.Original.Bytes);
+                else File.Copy(NativePath(item.Backup), NativePath(item.Stage));
                 if (item.Update.Contents == null) File.Move(NativePath(item.Stage), NativePath(path));
                 else File.Replace(NativePath(item.Stage), NativePath(path), null);
             }

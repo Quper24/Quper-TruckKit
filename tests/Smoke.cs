@@ -34,6 +34,7 @@ namespace QuperDesk {
             UpdatesSmoke.Run();
             GraphicsSmoke.Run();
             AddonCatalogSmoke.Run();
+            DomainMigrationSmoke.Run();
             GameInstallFinderSmoke.Run();
             ModScannerSmoke.Run();
             ProfileBackupSmoke.Run();
@@ -218,7 +219,7 @@ namespace QuperDesk {
             var window = new MainWindow();
             window.ChangeLanguage("en", false);
             var show = typeof(MainWindow).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic);
-            for (var i = 0; i < 10; i++) show.Invoke(window, new object[] { i });
+            for (var i = 0; i < 11; i++) show.Invoke(window, new object[] { i });
             Check(LayoutElements((DependencyObject)window.Content).OfType<TextBlock>().Any(block => block.Text == "Help"), "English navigation did not refresh");
             window.ChangeLanguage("ru", false);
             if (previewMods) {

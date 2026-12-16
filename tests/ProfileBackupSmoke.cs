@@ -40,6 +40,14 @@ namespace QuperDesk {
                 Check(Game.Create(false, root).Profiles().Count == 1, "Backup folder treated as a profile");
                 var game = Game.Create(false, root); game.ProcessName = "quper-window-fixture";
                 var selected = game.Profiles()[0];
+                CheckPresets(game, selected);
+                var ats = Game.Create(true, Path.Combine(root, "ats"));
+                ats.ProcessName = "quper-realism-ats-fixture";
+                var atsProfile = Path.Combine(ats.Root, "profiles", "54657374");
+                Directory.CreateDirectory(Path.Combine(atsProfile, "save", "2"));
+                File.WriteAllText(Path.Combine(atsProfile, "profile.sii"), "ATS fixture");
+                File.WriteAllText(Path.Combine(atsProfile, "save", "2", "game.sii"), "ATS save fixture");
+                CheckPresets(ats, ats.Profiles()[0]);
                 var local = Path.Combine(profile, "config_local.cfg");
                 File.WriteAllText(local, "uset g_cam_window_block \"0.0\"\r\nuset unrelated \"keep\"\r\n");
                 var windowBackup = GameConfig.ApplyWindowBlock(selected);
@@ -62,6 +70,56 @@ namespace QuperDesk {
                 }
             } finally { Directory.Delete(root, true); }
             Console.WriteLine("Profile backups: full date/profile snapshots, other saves/controls, external service files, history, rollback and incomplete-copy guard verified");
+        }
+
+        private static void CheckPresets(Game game, Profile profile) {
+            var cfg = Path.Combine(profile.DirectoryPath, "config.cfg");
+            var local = Path.Combine(profile.DirectoryPath, "config_local.cfg");
+            var global = Path.Combine(game.Root, "config.cfg");
+            const string before = "uset g_road_events \"0.1\"\r\nuset g_truck_stability \"0.1\"\r\n";
+            File.WriteAllText(cfg, before);
+            File.WriteAllText(local, "uset g_brake_intensity \"1\"\r\n");
+            File.WriteAllText(global, "uset g_traffic \"0.5\"\r\nuset unrelated \"1\"\r\n");
+            var globalBefore = File.ReadAllText(global);
+            var vtc = RealismPreset.All[0];
+            var trucky = RealismPreset.All[1];
+            var blocked = vtc.Prepare(profile);
+            using (var locked = new FileStream(global, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                bool rolledBack = false;
+                try { blocked.Apply(); }
+                catch (IOException error) { rolledBack = error.InnerException != null && error.Message.Contains("Исходные файлы восстановлены"); }
+                Check(rolledBack, "Shared config failure did not trigger rollback");
+            }
+            Check(File.ReadAllText(cfg) == before && File.ReadAllText(local).Contains("\"1\"") &&
+                File.ReadAllText(global) == globalBefore, "Combined rollback lost original settings");
+            var first = vtc.Prepare(profile).Apply();
+            var values = GameConfig.Values(File.ReadAllText(cfg));
+            Check(values["g_road_events"] == "0.9" && values["g_truck_stability"] == "0.1" &&
+                values["g_trailer_stability"] == "0.25" && values["g_parking_difficulty"] == "2" &&
+                GameConfig.Values(File.ReadAllText(local))["g_brake_intensity"] == "0.517282", "VTCBase thresholds");
+            Check(GameConfig.Values(File.ReadAllText(global))["g_traffic"] == "1" &&
+                File.ReadAllText(global).Contains("unrelated") && !Directory.Exists(Path.Combine(game.Root, ".quper-backups")), "Global setting or backup scope");
+            Check(vtc.Prepare(profile).Apply() == null, "Reapplying a preset wrote files");
+            var extra = Path.Combine(profile.DirectoryPath, "new-file.txt");
+            File.WriteAllText(extra, "retain in pre-restore backup");
+            var rollback = FileTransaction.RestoreProfile(profile, first);
+            Check(File.ReadAllText(cfg) == before && !File.Exists(extra) &&
+                File.Exists(Path.Combine(rollback, "new-file.txt")) && File.Exists(Path.Combine(profile.DirectoryPath, "save", "2", "game.sii")),
+                "Restore did not replace whole profile or keep previous state");
+            var incomplete = Path.Combine(Path.GetDirectoryName(first), "INCOMPLETE.txt");
+            File.WriteAllText(incomplete, "incomplete");
+            var history = FileTransaction.ProfileBackups(profile);
+            Check(!history.Contains(first) && history.Contains(rollback), "Backup history includes incomplete copy or loses previous state");
+            bool rejected = false;
+            try { FileTransaction.RestoreProfile(profile, first); }
+            catch (IOException) { rejected = true; }
+            Check(rejected && File.ReadAllText(cfg) == before, "Incomplete backup restored");
+            trucky.Prepare(profile).Apply();
+            values = GameConfig.Values(File.ReadAllText(cfg));
+            Check(values["g_road_events"] == "0.33" && values["g_bad_weather_factor"] == "0.11" &&
+                values["g_hud_speed_limit"] == "1" && values["g_trailer_advanced_coupling"] == "1" &&
+                GameConfig.Values(File.ReadAllText(local))["g_brake_intensity"] == "1", "Trucky settings");
+            Console.WriteLine(game.Code + ": shared-write rollback, both realism presets, full restore, undo copy and incomplete-backup rejection verified");
         }
     }
 }

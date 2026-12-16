@@ -10,7 +10,8 @@ namespace QuperDesk {
         None = 0,
         Sound = 1,
         Camera = 2,
-        Interface = 4
+        Interface = 4,
+        Gameplay = 8
     }
 
     internal sealed class ControlsTransfer {
@@ -127,6 +128,7 @@ namespace QuperDesk {
         }
 
         private static bool Extra(string key, ProfileSettings settings) {
+            if ((settings & ProfileSettings.Gameplay) != 0 && GameplaySettings.Contains(key)) return true;
             if ((settings & ProfileSettings.Sound) != 0 && key.StartsWith("s_", StringComparison.Ordinal) &&
                 (key.EndsWith("_volume", StringComparison.Ordinal) || key.EndsWith("_mute", StringComparison.Ordinal))) return true;
             if ((settings & ProfileSettings.Camera) != 0 && (key.StartsWith("g_cam_", StringComparison.Ordinal) || key == "g_camera_horizon_lock")) return true;
@@ -134,6 +136,14 @@ namespace QuperDesk {
                 key.StartsWith("g_adviser", StringComparison.Ordinal) || key.StartsWith("g_gps_", StringComparison.Ordinal) ||
                 key.StartsWith("g_mirrors", StringComparison.Ordinal) || key == "g_ui_map_align" || key == "g_world_map_zoom" || key == "g_voice_navigation");
         }
+
+        private static readonly HashSet<string> GameplaySettings = new HashSet<string>(StringComparer.Ordinal) {
+            "g_fatigue", "g_mandatory_break", "g_police", "g_job_distance", "g_parking_difficulty", "g_road_events",
+            "g_bad_weather_factor", "g_show_game_blockers", "g_trans", "g_adaptive_shift", "g_truck_stability",
+            "g_trailer_stability", "g_cabin_suspension_stiffness", "g_suspension_stiffness", "g_driveshaft_torque",
+            "g_brake_intensity", "g_hardcore_simulation", "g_trailer_advanced_coupling", "g_hud_speed_limit", "g_fuel_simulation", "g_use_speed_limiter",
+            "g_cruise_control_grid", "g_cruise_control_smart"
+        };
 
         private void PrepareConfig(string name, Func<string, bool> include) {
             var from = Observe(source, name);

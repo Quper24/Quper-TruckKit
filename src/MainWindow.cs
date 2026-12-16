@@ -110,7 +110,7 @@ namespace QuperDesk {
             var panel = new Border { Background = BrushOf("#151E17"), BorderBrush = Line, BorderThickness = new Thickness(0, 0, 1, 0), Child = side };
             shell.Children.Add(panel);
             var footer = Stack(); footer.Margin = new Thickness(15, 0, 15, 20);
-            Add(footer, FooterLink("qupersimulator.ru  ↗", "https://qupersimulator.ru/"));
+            Add(footer, FooterLink("qupersimulator.com  ↗", "https://qupersimulator.com/"));
             Add(footer, FooterLink(L.T("Оставить отзыв  ↗"), FeedbackUrl, L.T("Оставьте отзыв в теме приложения на форуме SCS.")));
             Add(footer, FooterLink(L.T("Поддержать автора  ↗"), BoostyUrl + "/donate"));
             var version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
@@ -125,9 +125,9 @@ namespace QuperDesk {
             var brand = new Image { Source = logo, Width = 133, Height = 96, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
             AutomationProperties.SetName(brand, "Quper TruckKit"); Add(menu, brand, 10, 30);
             var label = Text(L.T("ИНСТРУМЕНТЫ"), 10, Muted, true); label.Margin = new Thickness(13, 0, 0, 0); Add(menu, label, 0, 10);
-            var labels = new[] { L.T("Клонирование профиля"), L.T("Грузовики"), L.T("Деньги и опыт"), L.T("Сборки и карты"), L.T("Управление"), L.T("Как пользоваться"), L.T("Копирование модов"), L.T("Менеджер модов"), L.T("Настройки конфига"), L.T("Дополнения и обновления") };
-            var icons = new[] { "\uE77B", "\uE806", "\uE9D9", "\uE707", "\uE7FC", "\uE897", "\uE8C8", "\uE8FD", "\uE713", "\uE896" };
-            foreach (var i in new[] { 0, 6, 7, 1, 2, 3, 4, 8, 9, 5 }) {
+            var labels = new[] { L.T("Клонирование профиля"), L.T("Грузовики"), L.T("Деньги и опыт"), L.T("Сборки и карты"), L.T("Управление"), L.T("Как пользоваться"), L.T("Копирование модов"), L.T("Менеджер модов"), L.T("Настройки конфига"), L.T("Дополнения и обновления"), L.T("Резервные копии") };
+            var icons = new[] { "\uE77B", "\uE806", "\uE9D9", "\uE707", "\uE7FC", "\uE897", "\uE8C8", "\uE8FD", "\uE713", "\uE896", "\uE823" };
+            foreach (var i in new[] { 0, 6, 7, 1, 2, 3, 4, 8, 10, 9, 5 }) {
                 var index = i; var b = Button(labels[i], () => ShowPage(index), "Quiet");
                 var line = Stack(true); var glyph = Text(icons[i], 15, Accent); glyph.FontFamily = new FontFamily("Segoe MDL2 Assets");
                 glyph.Margin = new Thickness(0, 2, 9, 0); glyph.Width = 19; line.Children.Add(glyph);
@@ -227,6 +227,7 @@ namespace QuperDesk {
                     case 7: ModManagerPage(content, profiles); break;
                     case 8: ConfigPage(content); break;
                     case 9: AddonsPage(content); break;
+                    case 10: ProfileBackupsPage(content, profiles); break;
                     default: HelpPage(content); break;
                 }
             } catch (Exception e) { Add(content, Box(Text(e.Message, 14, Warn)), 12); }

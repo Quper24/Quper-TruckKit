@@ -36,9 +36,11 @@ namespace QuperDesk {
             var sound = SettingsChoice(L.T("Звук"));
             var camera = SettingsChoice(L.T("Камера"));
             var ui = SettingsChoice(L.T("Интерфейс и навигация"));
+            var gameplay = SettingsChoice(L.T("Игровые настройки и физика"));
             choices.Children.Add(sound);
             choices.Children.Add(camera);
             choices.Children.Add(ui);
+            choices.Children.Add(gameplay);
             Add(options, choices, 9);
             Add(form, options, 16);
             var mode = Text("", 13, Muted);
@@ -84,6 +86,7 @@ namespace QuperDesk {
                     if (sound.IsChecked == true) settings |= ProfileSettings.Sound;
                     if (camera.IsChecked == true) settings |= ProfileSettings.Camera;
                     if (ui.IsChecked == true) settings |= ProfileSettings.Interface;
+                    if (gameplay.IsChecked == true) settings |= ProfileSettings.Gameplay;
                 }
                 details.Text = L.T("Сравниваю настройки…");
                 try {
@@ -129,7 +132,7 @@ namespace QuperDesk {
             sourceGame.SelectionChanged += async (sender, e) => await update();
             destinationProfile.SelectionChanged += async (sender, e) => await update();
             sourceProfile.SelectionChanged += async (sender, e) => await preview();
-            foreach (var choice in new[] { sound, camera, ui }) {
+            foreach (var choice in new[] { sound, camera, ui, gameplay }) {
                 choice.Checked += async (sender, e) => await preview();
                 choice.Unchecked += async (sender, e) => await preview();
             }

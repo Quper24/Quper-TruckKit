@@ -19,7 +19,7 @@ namespace QuperDesk {
         public Dictionary<string, string> files { get; set; }
     }
     internal sealed class AddonCatalog {
-        internal const string Url = "https://qupersimulator.ru/app/addons.json";
+        internal const string Url = "https://qupersimulator.com/app/addons.json";
         private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quper TruckKit", "addons");
         public int schema { get; set; }
         public string updatedAt { get; set; }
@@ -28,7 +28,7 @@ namespace QuperDesk {
             Uri uri;
             return Uri.TryCreate(value, UriKind.Absolute, out uri) && uri.Scheme == "https" && uri.IsDefaultPort &&
                 string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Fragment) &&
-                (uri.Host == "qupersimulator.ru" || uri.Host == "www.qupersimulator.ru" || uri.Host == "cdn.snowymoondl.net");
+                (uri.Host == "qupersimulator.com" || uri.Host == "www.qupersimulator.com" || uri.Host == "qupersimulator.ru" || uri.Host == "www.qupersimulator.ru" || uri.Host == "cdn.snowymoondl.net");
         }
         internal static AddonCatalog Parse(string json) {
             if (json == null || json.Length > 512 * 1024) throw new IOException(L.T("Некорректный каталог дополнений."));
@@ -51,8 +51,8 @@ namespace QuperDesk {
             }
             return catalog;
         }
-        internal static AddonCatalog Cached() {
-            try { return Parse(File.ReadAllText(Path.Combine(Folder, "catalog.json"))); } catch { return null; }
+        internal static AddonCatalog Cached(string cacheFolder = null) {
+            try { return Parse(File.ReadAllText(Path.Combine(cacheFolder ?? Folder, "catalog.json"))); } catch { return null; }
         }
         private static void Fetch(string url, Stream target, long limit) {
             if (!AllowedUrl(url)) throw new IOException(L.T("Недопустимый адрес загрузки."));
@@ -72,15 +72,16 @@ namespace QuperDesk {
                 }
             }
         }
-        internal static AddonCatalog Refresh() {
+        internal static AddonCatalog Refresh(string cacheFolder = null, Action<string, Stream, long> fetch = null) {
+            cacheFolder = cacheFolder ?? Folder;
             string json;
-            using (var data = new MemoryStream()) { Fetch(Url, data, 512 * 1024); json = Encoding.UTF8.GetString(data.ToArray()).TrimStart('\uFEFF'); }
+            using (var data = new MemoryStream()) { (fetch ?? Fetch)(Url, data, 512 * 1024); json = Encoding.UTF8.GetString(data.ToArray()).TrimStart('\uFEFF'); }
             var catalog = Parse(json);
-            Directory.CreateDirectory(Folder);
-            var temp = Path.Combine(Folder, Guid.NewGuid().ToString("N") + ".tmp");
+            Directory.CreateDirectory(cacheFolder);
+            var temp = Path.Combine(cacheFolder, Guid.NewGuid().ToString("N") + ".tmp");
             try {
                 File.WriteAllText(temp, json, new UTF8Encoding(false));
-                var cache = Path.Combine(Folder, "catalog.json");
+                var cache = Path.Combine(cacheFolder, "catalog.json");
                 if (File.Exists(cache)) File.Replace(temp, cache, null); else File.Move(temp, cache);
             } finally { if (File.Exists(temp)) File.Delete(temp); }
             return catalog;
@@ -93,8 +94,8 @@ namespace QuperDesk {
             if (!string.Equals(hash, package.sha256, StringComparison.OrdinalIgnoreCase))
                 throw new IOException(L.T("Контрольная сумма файла не совпадает. Установка отменена."));
         }
-        internal static string Download(AddonPackage package) {
-            var downloads = Path.Combine(Folder, "downloads"); Directory.CreateDirectory(downloads);
+        internal static string Download(AddonPackage package, string cacheFolder = null, Action<string, Stream, long> fetch = null) {
+            var downloads = Path.Combine(cacheFolder ?? Folder, "downloads"); Directory.CreateDirectory(downloads);
             if (!Regex.IsMatch(package.sha256 ?? "", "^[a-fA-F0-9]{64}$")) throw new IOException(L.T("Некорректный каталог дополнений."));
             var path = Path.Combine(downloads, package.sha256.ToLowerInvariant() + ".zip");
             if (File.Exists(path)) {
@@ -102,7 +103,7 @@ namespace QuperDesk {
             }
             var temp = Path.Combine(downloads, Guid.NewGuid().ToString("N") + ".partial");
             try {
-                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { Fetch(package.url, output, package.size); output.Flush(true); }
+                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { (fetch ?? Fetch)(package.url, output, package.size); output.Flush(true); }
                 VerifyArchive(temp, package);
                 if (File.Exists(path)) { VerifyArchive(path, package); return path; }
                 File.Move(temp, path); return path;

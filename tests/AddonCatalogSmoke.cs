@@ -13,6 +13,10 @@ namespace QuperDesk {
             throw new Exception(label);
         }
         internal static void Run() {
+            Check(AddonCatalog.Url == "https://qupersimulator.com/app/addons.json", "Primary domain not migrated");
+            foreach (var host in new[] { "qupersimulator.com", "www.qupersimulator.com", "qupersimulator.ru", "www.qupersimulator.ru", "cdn.snowymoondl.net" })
+                Check(AddonCatalog.AllowedUrl("https://" + host + "/test.zip"), "Allowed host lost: " + host);
+            Check(!AddonCatalog.AllowedUrl("https://qupersimulator.com.evil.example/test.zip") && !AddonCatalog.AllowedUrl("https://qupersimulator.com:8443/test.zip") && !AddonCatalog.AllowedUrl("http://qupersimulator.com/test.zip"), "Unsafe new-domain URL accepted");
             var bytes = Encoding.UTF8.GetBytes("verified archive fixture");
             var hash = GraphicsAddons.Hash(bytes);
             var package = new AddonPackage { id = "snowymoon", version = "test-1", url = "https://qupersimulator.ru/downloads/truckkit/test.zip",

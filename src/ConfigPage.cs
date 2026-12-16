@@ -79,6 +79,7 @@ namespace QuperDesk {
             AddConfigPreset(content, game, L.T("Включить консоль"), L.T("g_console = 1 — включает консоль для ввода команд. g_developer = 1 — включает возможности разработчика, например свободную камеру."),
                 new Dictionary<string, string> { { "g_console", "1" }, { "g_developer", "1" } });
             AddWindowBlockSettings(content, game);
+            AddRealismPresets(content, game);
         }
 
         private void AddWindowBlockSettings(Panel content, Game game) {

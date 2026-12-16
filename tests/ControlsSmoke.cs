@@ -103,6 +103,13 @@ namespace QuperDesk {
             Check(Get(to, "config_local.cfg").Contains("g_force_economy_reset \"0\"") && Get(to, "config.cfg").Contains(global), "Unrelated settings changed");
             Check(Get(from, Controls) == donor && File.ReadAllText(Path.Combine(game.Root, "config.cfg")) == global, "Source or global settings changed");
             Check(ControlsTransfer.Prepare(from, to, extras).FileCount == 0, "Already copied settings should require no write");
+            Put(from, "config.cfg", Get(from, "config.cfg") + "uset g_fatigue \"1\"\nuset g_road_events \"0.9\"\n");
+            Put(to, "config.cfg", Get(to, "config.cfg") + "uset g_fatigue \"0\"\nuset g_road_events \"0.2\"\n");
+            var beforeGameplay = Get(to, "config.cfg");
+            var gameplayBackup = ControlsTransfer.Prepare(from, to, ProfileSettings.Gameplay).Apply();
+            Check(Get(to, "config.cfg").Contains("g_fatigue \"1\"") && Get(to, "config.cfg").Contains("g_road_events \"0.9\""), "Gameplay settings not copied");
+            Check(Sii.Utf8.GetString(File.ReadAllBytes(Path.Combine(gameplayBackup, "config.cfg"))) == beforeGameplay, "Gameplay backup mismatch");
+            Check(File.ReadAllText(Path.Combine(game.Root, "config.cfg")) == global, "Gameplay copy modified global settings");
             var empty = ProfileFor(game, "Empty");
             Expect<IOException>(() => ControlsTransfer.Prepare(from, empty, ProfileSettings.None), "Настройки → Управление");
         }

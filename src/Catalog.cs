@@ -49,7 +49,7 @@ namespace QuperDesk {
         }
     }
     internal sealed class Catalog {
-        public const string Url = "https://qupersimulator.ru/app/catalog.json";
+        public const string Url = "https://qupersimulator.com/app/catalog.json";
         private const int Max = 4 * 1024 * 1024;
         private static readonly string Cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quper Simulator", "catalog.json");
         public int schema { get; set; }
@@ -75,7 +75,8 @@ namespace QuperDesk {
         private static bool SafeText(string value, int length) { return !string.IsNullOrWhiteSpace(value) && value.Length <= length && !value.Any(char.IsControl); }
         private static bool SiteUrl(string value) {
             Uri url;
-            return Uri.TryCreate(value, UriKind.Absolute, out url) && url.Scheme == "https" && url.Host == "qupersimulator.ru" && url.IsDefaultPort && url.UserInfo.Length == 0;
+            return Uri.TryCreate(value, UriKind.Absolute, out url) && url.Scheme == "https" &&
+                (url.Host == "qupersimulator.com" || url.Host == "www.qupersimulator.com" || url.Host == "qupersimulator.ru" || url.Host == "www.qupersimulator.ru") && url.IsDefaultPort && url.UserInfo.Length == 0;
         }
         public static Catalog Local(out CatalogOrigin source) {
             try {
