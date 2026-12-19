@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -26,11 +25,17 @@ namespace QuperDesk {
             Add(content, Box(guide, 16), 12);
             var app = Stack();
             Add(app, Text("Quper TruckKit", 20, Ink, true));
-            Add(app, Text(L.T("Текущая версия: ") + Assembly.GetExecutingAssembly().GetName().Version.ToString(3), 13, Muted), 5);
+            Add(app, Text(L.T("Текущая версия: ") + TruckKitUpdater.InstalledVersion, 13, Muted), 5);
             Add(app, Button(L.T("Проверить обновления TruckKit"), async () => await CheckTruckKit(true)), 10);
-            if (truckKitRelease != null) Add(app, FooterLink(L.T("Открыть релиз на GitHub ↗"), truckKitRelease.html_url), 6);
+            var truckKit = truckKitRelease;
+            if (truckKit != null) {
+                Add(app, Text(L.T("Доступная версия: ") + truckKit.tag_name, 13, Accent), 8);
+                if (TruckKitUpdater.HasPackage(truckKit))
+                    Add(app, Button(L.T("Установить и перезапустить"), async () => await InstallTruckKit(truckKit), "Primary"), 8);
+                else Add(app, Text(L.T("Релиз не содержит подходящего обновления TruckKit."), 13, Warn), 8);
+                Add(app, FooterLink(L.T("Открыть релиз на GitHub ↗"), truckKit.html_url), 6);
+            }
             Add(content, Box(app), 14);
-            GraphicsSection(content, game, pathListeners);
             var cargo = Stack();
             Add(cargo, Text("Cargo Control", 20, Ink, true));
             Add(cargo, Text(L.T("Плагин для ETS2 и ATS. Устанавливается CargoControl.dll; пользовательские INI-файлы сохраняются. Меню: Ctrl+Alt+F9."), 13, Muted), 7);
@@ -84,6 +89,7 @@ namespace QuperDesk {
             }), 7);
             Add(cargo, FooterLink(L.T("Открыть релиз на GitHub ↗"), "https://github.com/" + GitHubReleases.Cargo + "/releases"), 7);
             Add(content, Box(cargo), 14);
+            GraphicsSection(content, game, pathListeners);
         }
         private readonly System.Collections.Generic.Dictionary<string, string> addonExecutables = new System.Collections.Generic.Dictionary<string, string>();
         private readonly System.Collections.Generic.Dictionary<string, string> addonArchives = new System.Collections.Generic.Dictionary<string, string>();
@@ -144,7 +150,7 @@ namespace QuperDesk {
         private void GraphicsSection(Panel content, Game game, System.Collections.Generic.List<Action> pathListeners) {
             var panel = Stack();
             Add(panel, Text(L.T("Графические дополнения"), 22, Ink, true));
-            Add(panel, Text(L.T("1. Проверьте найденную игру и путь установки. 2. Установите Snowymoon, затем ReShade и при необходимости DLSS. 3. Запустите игру с DirectX 11."), 13, Muted), 7);
+            Add(panel, Text(L.T("1. Проверьте найденную игру и путь установки. 2. Установите Snowymoon, затем при необходимости DLSS и ReShade. 3. Запустите игру с DirectX 11."), 13, Muted), 7);
             var location = Text("", 13, Muted);
             var adapter = Text(L.T("Определяю видеокарты…"), 13, Muted);
             var refreshers = new System.Collections.Generic.List<Action>();
@@ -182,7 +188,7 @@ namespace QuperDesk {
             };
             checkGpu.Click += async (s, e) => await detect();
             Add(panel, checkGpu, 7);
-            foreach (var idValue in new[] { "snowymoon", "reshade", "nvngx_dlss" }) {
+            foreach (var idValue in new[] { "snowymoon", "nvngx_dlss", "reshade" }) {
                 var id = idValue;
                 var title = id == "snowymoon" ? "Snowymoon" : id == "reshade" ? "ReShade" : "NVIDIA DLSS / DLAA";
                 var card = Stack(); Add(card, Text(title, 18, Ink, true));
@@ -273,6 +279,14 @@ namespace QuperDesk {
         }
         private GitHubRelease truckKitRelease;
         private bool checkingTruckKit;
+        private async Task InstallTruckKit(GitHubRelease release) {
+            var prepared = false;
+            await Work(L.T("Скачиваю обновление TruckKit и проверяю SHA-256…"), () => {
+                TruckKitUpdater.Prepare(release);
+                return null;
+            }, ignored => prepared = true);
+            if (prepared) Application.Current.Shutdown();
+        }
         private async Task CheckTruckKit(bool manual) {
             if (checkingTruckKit) return;
             checkingTruckKit = true;
@@ -280,14 +294,11 @@ namespace QuperDesk {
                 var release = await Task.Run(() => GitHubReleases.Latest(GitHubReleases.TruckKit));
                 var available = GitHubReleases.VersionOf(release.tag_name);
                 if (available == null) throw new InvalidOperationException(L.T("Не удалось прочитать стабильный релиз."));
-                var installed = Assembly.GetExecutingAssembly().GetName().Version;
-                if (available > new Version(installed.Major, installed.Minor, installed.Build)) {
-                    truckKitRelease = release;
+                var previous = truckKitRelease;
+                truckKitRelease = available > TruckKitUpdater.InstalledVersion ? release : null;
+                if (page == 9 && (manual || previous != truckKitRelease)) ShowPage(page);
+                if (truckKitRelease != null) {
                     SetStatus(L.T("Доступно обновление TruckKit: ") + release.tag_name + L.T(". Откройте раздел «Дополнения и обновления»."), Accent);
-                    if (manual) {
-                        if (MessageBox.Show(this, release.tag_name + "\n\n" + release.body + "\n\n" + L.T("Открыть страницу релиза?"), "Quper TruckKit",
-                            MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes) Open(release.html_url);
-                    }
                 } else if (manual) SetStatus(L.T("Установлена актуальная версия TruckKit."), Accent);
             } catch (Exception error) { if (manual) SetStatus(L.T("Не удалось проверить обновления: ") + error.Message, Warn); }
             finally { checkingTruckKit = false; }

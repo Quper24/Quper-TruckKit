@@ -18,13 +18,20 @@ using System.Windows.Media.Imaging;
 namespace QuperDesk {
     internal static class Program {
         [STAThread]
-        private static void Main() {
+        private static void Main(string[] args) {
             EnableLongPaths();
             L.Initialize();
+            if (TruckKitUpdater.RunWorker(args)) return;
             var app = new Application();
             using (var theme = Assembly.GetExecutingAssembly().GetManifestResourceStream("Quper.Theme"))
                 app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Load(theme));
-            app.Run(new MainWindow());
+            var window = new MainWindow();
+            if (args.Length != 0 && args[0] == "--finish-update") {
+                EventHandler started = null;
+                started = (s, e) => { window.ContentRendered -= started; TruckKitUpdater.SignalStarted(args); };
+                window.ContentRendered += started;
+            }
+            app.Run(window);
         }
 
         internal static void EnableLongPaths() {

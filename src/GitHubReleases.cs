@@ -28,23 +28,39 @@ namespace QuperDesk {
 
         internal static byte[] Download(string url, int limit) {
             var uri = new Uri(url);
-            if (uri.Scheme != "https" || !(uri.Host == "api.github.com" || uri.Host == "github.com"))
+            if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
+                !(uri.Host == "api.github.com" || uri.Host == "github.com"))
                 throw new IOException(L.T("Недопустимый адрес загрузки."));
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            var request = (HttpWebRequest)WebRequest.Create(uri);
-            request.UserAgent = "Quper-TruckKit";
-            request.Timeout = 20000; request.ReadWriteTimeout = 20000;
-            request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-            using (var response = request.GetResponse())
-            using (var stream = response.GetResponseStream())
-            using (var output = new MemoryStream()) {
-                var buffer = new byte[16384]; int read;
-                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0) {
-                    if (output.Length + read > limit) throw new IOException(L.T("Файл слишком большой."));
-                    output.Write(buffer, 0, read);
+            for (int redirects = 0; redirects < 5; redirects++) {
+                var request = (HttpWebRequest)WebRequest.Create(uri);
+                request.AllowAutoRedirect = false;
+                request.UserAgent = "Quper-TruckKit";
+                request.Timeout = 20000; request.ReadWriteTimeout = 20000;
+                request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+                using (var response = (HttpWebResponse)request.GetResponse()) {
+                    if ((int)response.StatusCode >= 300 && (int)response.StatusCode < 400) {
+                        Uri next;
+                        if (!Uri.TryCreate(uri, response.Headers[HttpResponseHeader.Location], out next) ||
+                            next.Scheme != "https" || !next.IsDefaultPort || next.UserInfo.Length != 0 ||
+                            !(next.Host == "github.com" || next.Host == "api.github.com" ||
+                              next.Host == "release-assets.githubusercontent.com" || next.Host == "objects.githubusercontent.com"))
+                            throw new IOException(L.T("Недопустимый адрес загрузки."));
+                        uri = next;
+                        continue;
+                    }
+                    using (var stream = response.GetResponseStream())
+                    using (var output = new MemoryStream()) {
+                        var buffer = new byte[16384]; int read;
+                        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0) {
+                            if (output.Length + read > limit) throw new IOException(L.T("Файл слишком большой."));
+                            output.Write(buffer, 0, read);
+                        }
+                        return output.ToArray();
+                    }
                 }
-                return output.ToArray();
             }
+            throw new IOException(L.T("Недопустимый адрес загрузки."));
         }
         internal static GitHubRelease Latest(string repository) {
             if (repository != TruckKit && repository != Cargo) throw new ArgumentException("repository");
@@ -63,10 +79,11 @@ namespace QuperDesk {
             var lines = sums.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             var matches = lines.Select(line => Regex.Match(line, @"^([a-fA-F0-9]{64})\s+\*?(.+?)\s*$"))
                 .Where(m => m.Success && m.Groups[2].Value == filename).ToArray();
-            string actual;
-            using (var sha = SHA256.Create()) actual = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
-            if (matches.Length != 1 || !string.Equals(matches[0].Groups[1].Value, actual, StringComparison.OrdinalIgnoreCase))
+            if (matches.Length != 1 || !string.Equals(matches[0].Groups[1].Value, Hash(bytes), StringComparison.OrdinalIgnoreCase))
                 throw new IOException(L.T("Контрольная сумма файла не совпадает. Установка отменена."));
+        }
+        internal static string Hash(byte[] bytes) {
+            using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
         }
         internal static string InstallCargo(Game game, string executable, GitHubRelease release) {
             game.EnsureClosed();

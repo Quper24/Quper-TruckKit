@@ -533,5 +533,14 @@
   "Выбранный транспорт не является грузовиком.": "The selected vehicle is not a truck.",
   "Грузовик ссылается на неподдерживаемую деталь «": "The truck references an unsupported part “",
   "Грузовик содержит аксессуар с неподдерживаемой ссылкой.": "The truck has an accessory with an unsupported reference.",
-  "Не распознан формат истории грузовика.": "Unrecognized truck history format."
+  "Не распознан формат истории грузовика.": "Unrecognized truck history format.",
+  "Установить и перезапустить": "Install and restart",
+  "Релиз не содержит подходящего обновления TruckKit.": "The release does not contain a compatible TruckKit update.",
+  "Скачиваю обновление TruckKit и проверяю SHA-256…": "Downloading the TruckKit update and verifying SHA-256…",
+  "Не удалось запустить установщик обновления.": "Could not start the updater.",
+  "Новая версия TruckKit не запустилась.": "The new version of TruckKit did not start.",
+  "Не удалось установить обновление TruckKit.": "Could not install the TruckKit update.",
+  "Предыдущий EXE сохранён.": "The previous EXE is intact.",
+  "Предыдущий EXE: ": "Previous EXE: ",
+  "1. Проверьте найденную игру и путь установки. 2. Установите Snowymoon, затем при необходимости DLSS и ReShade. 3. Запустите игру с DirectX 11.": "1. Check the detected game and install path. 2. Install Snowymoon, then DLSS and ReShade as needed. 3. Start the game with DirectX 11."
 }
